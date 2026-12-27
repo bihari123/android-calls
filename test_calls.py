@@ -172,11 +172,12 @@ def check():
             wait(lambda: app.matches.get_n_items() == 2)
             loader.assert_called_once_with("Test")
         app.search.set_text("example")
-        app.filter_contacts()
         assert app.matches.get_n_items() == 2
+        app.search.set_text("missing")
+        app.search.emit("activate")
+        assert app.window.get_visible_dialog() == app.picker and not app.number.get_text()
         app.search.set_text("555 0101")
-        wait(lambda: app.matches.get_n_items() == 1)
-        app.results.emit("activate", 0)
+        app.search.emit("activate")
         assert app.number.get_text() == "+12025550101" and not actions
         sms = app.sms
         sync.side_effect = None
@@ -195,10 +196,12 @@ def check():
         app.activate_action("reply", V("s", sms.notice[0]))
         assert sms.peer == "5550100" and sms.list.get_row_at_index(1)
         assert app.pages.get_visible_child_name() == "messages"
+        sms.text.emit("activate")
+        assert not app.window.get_visible_dialog()
         sms.text.set_text("sample reply")
-        sms.send.emit("clicked")
+        sms.text.emit("activate")
         prompt = app.window.get_visible_dialog()
-        assert prompt and not send.called
+        assert prompt.get_default_response() == "send" and not send.called
         prompt.emit("response", "send")
         prompt.force_close()
         wait(lambda: not sms.busy)
@@ -206,11 +209,17 @@ def check():
         assert not sms.text.get_text() and not notify.called
         sms.open(None)
         sms.search.set_text("missing")
-        sms.render()
-        assert sms.status.get_label() == "No matches"
+        sms.search.emit("activate")
+        assert sms.peer is None and sms.status.get_label() == "No matches"
         sms.search.set_text("Example")
         sms.render()
         assert sms.list.get_row_at_index(0) and not sms.list.get_row_at_index(1)
+        sms.search.emit("activate")
+        assert sms.peer == "5550100"
+        sms.open("")
+        sms.recipient.set_text("5550101")
+        sms.recipient.emit("activate")
+        assert app.window.get_focus().is_ancestor(sms.text)
         app.pages.set_visible_child_name("calls")
         app.number.set_text("")
         for key in [(0, 3), (0, 0), (1, 3), (2, 3)]:
@@ -219,14 +228,14 @@ def check():
         for invalid in ("+", "12;3", "1+2", "123abc", "0" * 81):
             app.number.set_text(invalid)
             assert not app.dial.get_sensitive() and app.invalid.get_visible()
-            app.dial.emit("clicked")
+            app.number.emit("activate")
             assert not app.pending
         app.number.set_text("5550101")
         app.dial.emit("clicked")
         wait(lambda: not app.pending)
         assert app.number.get_text() == "5550101" and app.dial.is_sensitive()
         app.number.set_text("+1 (202) 555-0100")
-        app.dial.emit("clicked")
+        app.number.emit("activate")
         app.dial.emit("clicked")
         assert not app.dialer.is_sensitive()
         wait(lambda: not app.pending)

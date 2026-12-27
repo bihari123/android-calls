@@ -195,6 +195,8 @@ class Calls(Adw.Application):
         self.dial.connect("clicked", lambda *_: self.command("Dial"))
         self.dialer.append(self.dial)
         self.number.connect("changed", self.update_number)
+        self.number.connect("activate", lambda *_: self.command("Dial"))
+        self.number.connect("map", lambda entry: entry.grab_focus_without_selecting())
         self.controls = Gtk.Box(spacing=12, homogeneous=True)
         self.hangup = Gtk.Button(css_classes=["destructive-action", "pill"])
         self.answer = Gtk.Button(css_classes=["suggested-action", "pill"])
@@ -283,7 +285,8 @@ class Calls(Adw.Application):
                       margin_end=12, margin_bottom=12)
         view.set_content(box)
         self.search = Gtk.SearchEntry(placeholder_text="Search name or number")
-        self.search.connect("search-changed", self.filter_contacts)
+        self.search.connect("changed", self.filter_contacts)
+        self.search.connect("activate", self.choose_match)
         box.append(self.search)
         self.message = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER, css_classes=["dim-label"])
         box.append(self.message)
@@ -353,7 +356,13 @@ class Calls(Adw.Application):
         else:
             self.message.set_label("No matches" if self.contacts else "No phone numbers found")
 
+    def choose_match(self, *_):
+        index = self.results.get_model().get_selected()
+        if not self.loading and index != Gtk.INVALID_LIST_POSITION:
+            self.pick_contact(self.results, index)
+
     def pick_contact(self, _, index):
+        self.picker.close()
         if self.dialer.get_visible() and not self.pending:
             number = self.matches.get_string(index).rsplit("\n", 1)[1]
             if self.for_sms:
@@ -364,7 +373,7 @@ class Calls(Adw.Application):
             else:
                 self.number.set_text(number)
                 self.number.set_position(-1)
-        self.picker.close()
+                self.number.grab_focus_without_selecting()
 
     def press_key(self, _, key):
         entry = self.number

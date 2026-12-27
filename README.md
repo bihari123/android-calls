@@ -32,6 +32,18 @@ Open **☰ → Phone Access** to check each connection. Use **Bluetooth** to pai
 - The app checks for new texts about every 25 seconds. It shows SMS from the latest 100 entries in each of the inbox and sent folders. MMS and RCS are outside this view.
 - A successful transfer means the phone accepted the request. Check the handset for delivery or SIM selection, especially before retrying an unconfirmed send.
 
+## Using Enter
+
+Both **Enter** and **numpad Enter** work in these fields.
+
+| Field | What Enter does |
+| --- | --- |
+| Phone number | Calls the number shown. |
+| Contacts search | Selects the highlighted contact. In Calls, review the number and press Enter again to dial. |
+| Messages search | Opens the first matching conversation. |
+| SMS recipient | Moves to the message field when the number is valid. |
+| Text message | Opens a confirmation. Check the number, then press Enter to send or Esc to cancel. |
+
 ## Call screenshots
 
 | Make a call | Receive a call |

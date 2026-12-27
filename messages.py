@@ -31,6 +31,7 @@ class Messages(Gtk.Box):
         self.append(self.top)
         self.search = Gtk.SearchEntry(placeholder_text="Search names, numbers or texts", hexpand=True)
         self.search.connect("search-changed", self.render)
+        self.search.connect("activate", self.open_match)
         self.top.append(self.search)
         self.reload = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Refresh messages")
         self.reload.connect("clicked", self.sync)
@@ -51,6 +52,7 @@ class Messages(Gtk.Box):
         self.recipient = Gtk.Entry(placeholder_text="Recipient number", hexpand=True,
                                    input_purpose=Gtk.InputPurpose.PHONE)
         self.recipient.connect("changed", self.validate)
+        self.recipient.connect("activate", self.focus_message)
         self.header.append(self.recipient)
         self.status = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER, css_classes=["dim-label"])
         self.append(self.status)
@@ -63,6 +65,7 @@ class Messages(Gtk.Box):
         self.append(self.composer)
         self.text = Gtk.Entry(placeholder_text="Text message", hexpand=True)
         self.text.connect("changed", self.validate)
+        self.text.connect("activate", self.confirm)
         self.composer.append(self.text)
         self.send = Gtk.Button(label="Send", css_classes=["suggested-action"])
         self.send.connect("clicked", self.confirm)
@@ -107,6 +110,7 @@ class Messages(Gtk.Box):
         self.busy = True
         self.reload.set_sensitive(False)
         if operation == "send":
+            self.app.window.set_focus(None)
             self.set_editable(False)
         if self.items is None:
             self.render()
@@ -185,6 +189,19 @@ class Messages(Gtk.Box):
         self.app.window.present()
         self.app.pages.set_visible_child_name("messages")
         self.open(self.notice[1])
+
+    def open_match(self, *_):
+        # Apply the current query even if the delayed search signal has not fired.
+        self.render()
+        first = self.list.get_row_at_index(0)
+        if first:
+            first.activate()
+
+    def focus_message(self, *_):
+        if self.destination():
+            self.text.grab_focus_without_selecting()
+        else:
+            self.app.toast("Enter a valid recipient number.")
 
     def open(self, address):
         if self.peer is not None:
@@ -288,6 +305,7 @@ class Messages(Gtk.Box):
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("send", "Send SMS")
         dialog.set_close_response("cancel")
+        dialog.set_default_response("send")
         dialog.set_response_appearance("send", Adw.ResponseAppearance.SUGGESTED)
 
         def respond(_, choice):

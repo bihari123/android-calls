@@ -1,6 +1,8 @@
 # Android Calls
 
-Make and answer calls on a GNOME desktop using an Android phone connected over Bluetooth. Your phone handles the cellular call. PipeWire routes audio through the computer’s speaker and microphone.
+Android Calls was developed on **Debian 13 (Trixie) with the GNOME desktop environment**.
+
+Make and answer calls from your computer using an Android phone connected over Bluetooth. Your phone handles the cellular call. PipeWire routes audio through the computer’s speaker and microphone.
 
 ## Call screenshots
 

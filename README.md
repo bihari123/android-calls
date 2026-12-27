@@ -2,7 +2,7 @@
 
 Android Calls was developed on **Debian 13 (Trixie) with the GNOME desktop environment**.
 
-Make and answer calls and exchange SMS from your computer over Bluetooth. Your Android phone handles the mobile connection. PipeWire routes call audio through the computer’s speaker and microphone.
+Make and answer calls, review recent calls and exchange SMS from your computer over Bluetooth. Your Android phone handles the mobile connection. PipeWire routes call audio through the computer’s speaker and microphone.
 
 ## Phone access and permissions
 
@@ -11,7 +11,7 @@ Pair your phone in **GNOME Settings → Bluetooth**. On Android, open the paired
 | Permission | When to enable it | What it does |
 | --- | --- | --- |
 | **Phone calls** or **Calls** | Required | Connects the phone to PipeWire via the Hands-Free Profile (HFP). This connection triggers the other requests. |
-| **Contact sharing** | Optional | Reads names and numbers via the Phone Book Access Profile (PBAP) for caller ID, contact search and message threads. |
+| **Contact sharing** | Required for saved names and recent calls | Shares contacts and, on supported phones, call history via the Phone Book Access Profile (PBAP). |
 | **Message access** or **Text messages** | Required for SMS | Allows the computer to read and send SMS using the Message Access Profile (MAP). Leave it off for calls only. |
 | **SIM access** | Leave off | The phone uses its own mobile service. No direct SIM access is needed. |
 | **GNOME notifications** | Optional | Enable banners for Android Calls in GNOME Settings → Notifications for incoming call and SMS alerts. |
@@ -19,6 +19,14 @@ Pair your phone in **GNOME Settings → Bluetooth**. On Android, open the paired
 When the phone connects or the app starts with a connected phone, Android Calls requests contacts and messages automatically. **Approve the prompts on Android.** Only grant access to computers you trust. Android may remember a previous decision and skip the prompt.
 
 Open **☰ → Phone Access** to check each connection. Use **Bluetooth** to pair or reconnect. Press **Request** beside a missing permission to try again, or **Refresh** to reload an authorized service. If Android does not prompt, enable the corresponding switch on the phone, then retry. Reconnect Bluetooth if necessary.
+
+## Recent calls
+
+Open **Calls → Recent calls** to read the phone’s latest incoming, outgoing and missed calls. The app requests up to 100 entries each time you open the list. Some phones share fewer entries or only share contacts.
+
+Select a row to put its number in the dialer. Check the number, then press **Call** or **Enter** to dial. Entries without a number are view-only.
+
+<img src="docs/recent-calls.png" width="350" alt="Fictional recent calls with caller names, numbers, dates and times. Missed calls have a red icon.">
 
 ## Messages
 
@@ -70,7 +78,7 @@ Download the HTML file and open it in a browser to enlarge screenshots. All exam
 
 ## Set up on Debian 13 with GNOME
 
-The app uses PipeWire Telephony for calls and BlueZ OBEX for contacts and SMS.
+The app uses PipeWire Telephony for calls and BlueZ OBEX for contacts, call history and SMS.
 
 Install the desktop dependencies if needed.
 
@@ -97,7 +105,7 @@ Closing the window keeps alerts running. Use **Quit** or **Ctrl+Q** to stop them
 
 ## Privacy
 
-Contacts, recent SMS previews and drafts stay in memory until the phone disconnects or the app quits. Closing the window keeps the app running. Contact and SMS transfers use temporary files in your private runtime directory and remove them after transfer.
+Contacts, recent SMS previews and drafts stay in memory until the phone disconnects or the app quits. Closing the window keeps the app running. The app fetches call history only when you open **Recent calls** and discards the list when you dismiss it. Contact, call history and SMS transfers use temporary files in your private runtime directory and remove them after transfer.
 
 SMS notification previews are off by default. **Phone Access → SMS notification previews** shows the sender and a text excerpt in desktop alerts for this connection. Anyone who can see your screen may see the text, including verification codes.
 

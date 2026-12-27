@@ -11,8 +11,8 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
-from messages import Messages
-from phonebook import contact_name, dial_number, load_contacts
+from messages import Messages, timestamp
+from phonebook import contact_name, dial_number, load_contacts, load_history
 
 APP = "io.github.kyoroto.AndroidCalls"
 SERVICE = "org.pipewire.Telephony"
@@ -193,7 +193,12 @@ class Calls(Adw.Application):
         self.dialer.append(self.pad)
         self.dial = Gtk.Button(label="Call", css_classes=["pill", "dial-button"])
         self.dial.connect("clicked", lambda *_: self.command("Dial"))
-        self.dialer.append(self.dial)
+        buttons = Gtk.Box(spacing=10, homogeneous=True)
+        self.recent = Gtk.Button(label="Recent calls", css_classes=["pill"])
+        self.recent.connect("clicked", self.show_history)
+        buttons.append(self.recent)
+        buttons.append(self.dial)
+        self.dialer.append(buttons)
         self.number.connect("changed", self.update_number)
         self.number.connect("activate", lambda *_: self.command("Dial"))
         self.number.connect("map", lambda entry: entry.grab_focus_without_selecting())
@@ -371,9 +376,68 @@ class Calls(Adw.Application):
                 else:
                     self.toast("Check Message access in Phone Access.")
             else:
-                self.number.set_text(number)
-                self.number.set_position(-1)
-                self.number.grab_focus_without_selecting()
+                self.fill_number(number)
+
+    def fill_number(self, number):
+        self.number.set_text(number)
+        self.number.set_position(-1)
+        self.number.grab_focus_without_selecting()
+
+    def show_history(self, *_):
+        phone = self.phone
+        if not phone or not self.dialer.is_sensitive():
+            return
+        address = prop(phone.get_interface(GATEWAY), "Address")
+        view = Adw.ToolbarView()
+        view.add_top_bar(Adw.HeaderBar())
+        dialog = Adw.Dialog(title="Recent calls", child=view, content_width=410, content_height=530)
+        status = Gtk.Label(label="Reading recent calls…", wrap=True, justify=Gtk.Justification.CENTER,
+                           margin_start=20, margin_end=20)
+        view.set_content(status)
+        dialog.connect("closed", lambda d: d.set_child(None))
+        dialog.present(self.window)
+
+        def pick(row, number):
+            dialog.close()
+            if phone == self.phone and self.dialer.get_visible() and not self.pending:
+                self.fill_number(number)
+
+        def loaded(items):
+            if phone != self.phone or self.window.get_visible_dialog() != dialog:
+                return
+            if not items:
+                status.set_label("No recent calls" if items == [] else
+                                 "Could not read recent calls. Check Contact sharing on Android and reopen Recent calls.")
+                return
+            rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, show_separators=True)
+            directions = {"RECEIVED": "Incoming", "DIALED": "Outgoing", "MISSED": "Missed"}
+            for name, number, kind, when in items:
+                direction = directions.get(kind, "Call")
+                title = contact_name(self.contacts, number) or name or number or "Unknown caller"
+                detail = " · ".join(s for s in (direction, timestamp(when)) if s)
+                if number and title != number:
+                    detail += "\n" + number
+                row = Adw.ActionRow(title=title, subtitle=detail, title_lines=1,
+                                    use_markup=False, activatable=bool(number))
+                icon = "call-" + direction.lower() + "-symbolic" if kind else "phone-symbolic"
+                image = Gtk.Image(icon_name=icon)
+                if kind == "MISSED":
+                    image.add_css_class("error")
+                row.add_prefix(image)
+                if number:
+                    row.add_suffix(Gtk.Image(icon_name="go-next-symbolic", tooltip_text="Use in dialer"))
+                    row.connect("activated", pick, number)
+                rows.append(row)
+            view.set_content(Gtk.ScrolledWindow(child=rows))
+
+        def worker():
+            try:
+                items = load_history(address)
+            except (OSError, GLib.Error):
+                items = None
+            GLib.idle_add(loaded, items)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def press_key(self, _, key):
         entry = self.number

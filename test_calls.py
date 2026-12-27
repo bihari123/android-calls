@@ -15,7 +15,7 @@ if __name__ == "__main__":
     os.environ["GTK_A11Y"] = "none"
 
 import calls
-from phonebook import contact_name, parse_contacts
+from phonebook import contact_name, load_history, parse_contacts
 from sms import Mailbox, Message, encode_sms, decode_sms
 from calls import ROOT, CALL, TRANSPORT, GATEWAY, SERVICE
 
@@ -77,6 +77,31 @@ def wait(condition):
 def emit(path, signal, signature, *args):
     interface = "org.freedesktop.DBus.Properties" if signal == "PropertiesChanged" else OM
     bus.emit_signal(None, path, interface, signal, V(signature, args))
+
+
+def check_history(app):
+    data = ("BEGIN:VCARD\nTEL:555 0100\nX-IRMC-CALL-DATETIME;TYPE=MISSED:20260102T090000\nEND:VCARD\n"
+            "BEGIN:VCARD\nTEL:5550100\nX-IRMC-CALL-DATETIME;DIALED:20260101T120000\nEND:VCARD\n"
+            "BEGIN:VCARD\nTEL:-1\nX-IRMC-CALL-DATETIME;TYPE=RECEIVED:20260101T110000\nEND:VCARD\n")
+    with patch("obex.connect", return_value="/session"), patch("obex.disconnect"), \
+         patch("obex.call") as select, \
+         patch("obex.transfer_file", side_effect=lambda *args: Path(args[4]).write_text(data)):
+        items = load_history("Test")
+        assert select.call_args.args[-2:] == ("int", "cch")
+        assert [i[2] for i in items] == ["MISSED", "DIALED", "RECEIVED"]
+    with patch.object(calls, "load_history", return_value=items):
+        app.recent.emit("clicked")
+        dialog = app.window.get_visible_dialog()
+        view = dialog.get_child()
+        wait(lambda: isinstance(view.get_content(), calls.Gtk.ScrolledWindow))
+        rows = view.get_content().get_child().get_child()
+        first = rows.get_row_at_index(0)
+        assert first.get_title() == "Example, AB" and "Missed" in first.get_subtitle()
+        assert not rows.get_row_at_index(2).get_activatable()
+        first.activate()
+        assert app.number.get_text() == "5550100" and not actions
+        app.number.set_text("")
+        wait(lambda: not app.window.get_visible_dialog())
 
 
 def check_sms():
@@ -168,6 +193,7 @@ def check():
             notify.assert_called_once()
             end()
             notify.reset_mock()
+            check_history(app)
             app.contacts_button.emit("clicked")
             wait(lambda: app.matches.get_n_items() == 2)
             loader.assert_called_once_with("Test")

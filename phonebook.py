@@ -1,11 +1,15 @@
 """Read the connected Android phone's vCard 3.0 phonebook via BlueZ."""
 import re
 import tempfile
+import threading
 from pathlib import Path
 
 from gi.repository import GLib
 
 import obex
+
+# BlueZ can reuse a PBAP session. Keep Select and PullAll together.
+_pbap = threading.Lock()
 
 
 def dial_number(text):
@@ -41,11 +45,10 @@ def contact_name(contacts, caller):
     return next(iter(matches)) if len(matches) == 1 else None
 
 
-def parse_contacts(text):
-    contacts = set()
+def _cards(text):
     for card in re.split(r"(?im)^BEGIN:VCARD\r?$", text)[1:]:
-        name = ""
-        numbers = set()
+        name = kind = when = ""
+        numbers = []
         for line in re.sub(r"\r?\n[ \t]", "", card).splitlines():
             field, _, value = line.partition(":")
             key = field.split(";")[0].split(".")[-1].upper()
@@ -53,25 +56,46 @@ def parse_contacts(text):
                 break
             if key == "FN":
                 name = re.sub(r"\\([,;\\])", r"\1", value).strip()
-            if key == "TEL":
-                number = dial_number(value.removeprefix("tel:"))
-                if number:
-                    numbers.add(number)
-        for number in numbers:
-            contacts.add((name or "Unnamed contact", number))
+            elif key == "TEL":
+                value = value.removeprefix("tel:").strip()
+                number = dial_number(value)
+                if number and not value.startswith("-"):
+                    numbers.append(number)
+            elif key == "X-IRMC-CALL-DATETIME":
+                when = value.strip()
+                match = re.search(r";(?:TYPE=)?(RECEIVED|DIALED|MISSED)\b", field.upper())
+                if match:
+                    kind = match[1]
+        yield name, numbers, kind, when
+
+
+def parse_contacts(text):
+    contacts = {(name or "Unnamed contact", number)
+                for name, numbers, _, _ in _cards(text) for number in numbers}
     return sorted(contacts, key=lambda item: (item[0].casefold(), item[1]))
 
 
-def load_contacts(address):
-    with tempfile.TemporaryDirectory(dir=GLib.get_user_runtime_dir()) as directory:
+def _pull(address, folder, fields, **filters):
+    filters["Format"] = GLib.Variant("s", "vcard30")
+    filters["Fields"] = GLib.Variant("as", fields)
+    with _pbap, tempfile.TemporaryDirectory(dir=GLib.get_user_runtime_dir()) as directory:
         session = obex.connect(address, "pbap")
         try:
             book = (session, "org.bluez.obex.PhonebookAccess1")
-            obex.call(*book, "Select", "(ss)", "int", "pb")
+            obex.call(*book, "Select", "(ss)", "int", folder)
             target = Path(directory) / "phonebook.vcf"
-            obex.transfer_file(*book, "PullAll", "(sa{sv})", str(target), {
-                "Format": GLib.Variant("s", "vcard30"),
-                "Fields": GLib.Variant("as", ["FN", "TEL"])})
-            return parse_contacts(target.read_text(errors="replace"))
+            obex.transfer_file(*book, "PullAll", "(sa{sv})", str(target), filters)
+            return target.read_text(errors="replace")
         finally:
             obex.disconnect(session)
+
+
+def load_contacts(address):
+    return parse_contacts(_pull(address, "pb", ["FN", "TEL"]))
+
+
+def load_history(address):
+    text = _pull(address, "cch", ["FN", "TEL", "X-IRMC-CALL-DATETIME"],
+                 MaxCount=GLib.Variant("q", 100))
+    return [(name, numbers[0] if numbers else "", kind, when)
+            for name, numbers, kind, when in _cards(text)]

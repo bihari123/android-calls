@@ -2,11 +2,25 @@
 
 Make and answer calls on a GNOME desktop using an Android phone connected over Bluetooth. Your phone handles the cellular call. PipeWire routes audio through the computer’s speaker and microphone.
 
-<img src="docs/dialer.png" width="300" alt="Android Calls dialer with the Contacts button, keypad and audio device settings">
+## Call screenshots
 
-- Answer or decline incoming calls from the app or a desktop notification.
-- Dial a number, paste it from the clipboard, or search contacts by name or number.
-- End calls, answer a waiting call, or switch call audio to the computer.
+| Make a call | Receive a call |
+| :---: | :---: |
+| <img src="docs/make-call.png" width="315" alt="Dialer with a number entered and the green Call button enabled"> | <img src="docs/incoming-call.png" width="315" alt="Incoming call with Decline and Answer buttons"> |
+| Enter a number or choose **Contacts**, then press **Call**. | Choose **Answer** to pick up or **Decline** to reject the call. |
+
+| Outgoing call | Connected call |
+| :---: | :---: |
+| <img src="docs/outgoing-call.png" width="315" alt="Calling screen with the dialed number and End call button"> | <img src="docs/active-call.png" width="315" alt="In call with Bluetooth audio connected, headphones and USB microphone selected"> |
+| Press **End call** to cancel while the phone is ringing. | Check the speaker and microphone, then press **End call** when finished. |
+
+### Answer from a GNOME notification
+
+You can answer or decline while the window is closed. The notification hides caller details.
+
+<img src="docs/incoming-notification.png" width="530" alt="GNOME incoming call notification with Answer and Decline actions">
+
+The screenshots show simulated calls with fictional numbers. See the [idle dialer](docs/dialer.png) or open the manual for contact search, call waiting and audio controls.
 
 [Illustrated user manual (PDF)](docs/Android-Calls-User-Manual.pdf) · [Offline manual (HTML)](docs/Android-Calls-User-Manual.html)
 

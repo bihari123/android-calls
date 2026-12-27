@@ -11,7 +11,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
-from phonebook import dial_number, load_contacts
+from phonebook import contact_name, dial_number, load_contacts
 
 APP = "io.github.kyoroto.AndroidCalls"
 SERVICE = "org.pipewire.Telephony"
@@ -275,6 +275,7 @@ class Calls(Adw.Application):
         self.reload.set_sensitive(True)
         self.contacts = contacts
         self.filter_contacts()
+        self.refresh()
 
     def filter_contacts(self, *_):
         if self.loading:
@@ -361,17 +362,19 @@ class Calls(Adw.Application):
         audio = prop(phone.get_interface(TRANSPORT), "State") if phone else ""
         ringing = state in ("incoming", "waiting")
         if self.current != (call, state) or self.phone != phone:
+            if self.picker.get_parent() and (call or self.phone != phone):
+                self.picker.force_close()
             if self.phone != phone:
+                self.phone = phone
                 self.contacts = None
                 self.loading = False
                 self.search.set_text("")
                 self.matches.splice(0, self.matches.get_n_items(), [])
-            if self.picker.get_parent() and (call or self.phone != phone):
-                self.picker.force_close()
-            if self.phone != phone or state == "dialing":
+                self.fetch_contacts()
+                self.number.set_text("")
+            elif state == "dialing":
                 self.number.set_text("")
             self.current = (call, state)
-            self.phone = phone
             self.token = uuid.uuid4().hex
             self.pending = None
             if ringing:
@@ -398,11 +401,15 @@ class Calls(Adw.Application):
         self.audio.set_sensitive(not self.pending)
         if call:
             icon = "call-incoming-symbolic" if ringing else "call-start-symbolic"
-            title = prop(call, "Name") or prop(call, "LineIdentification") or "Unknown caller"
+            number = prop(call, "LineIdentification")
+            name = contact_name(self.contacts, number) or prop(call, "Name")
+            title = name or number or "Unknown caller"
             detail = STATES[state]
             if state == "active":
                 detail += " · " + ("Bluetooth audio connected" if audio == "active" else
                                    "Connecting audio…" if audio == "pending" else "Check audio on your phone")
+            if name and number and name != number:
+                detail = number + "\n" + detail
         elif phone:
             icon, title = "call-start-symbolic", "Ready for calls"
             detail = "You can answer incoming calls here or from a notification."

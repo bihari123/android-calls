@@ -8,7 +8,7 @@ Make and answer calls from your computer using an Android phone connected over B
 
 | Make a call | Receive a call |
 | :---: | :---: |
-| <img src="docs/make-call.png" width="315" alt="Dialer with a number entered and the green Call button enabled"> | <img src="docs/incoming-call.png" width="315" alt="Incoming call with Decline and Answer buttons"> |
+| <img src="docs/make-call.png" width="315" alt="Dialer with a number entered and the green Call button enabled"> | <img src="docs/incoming-call.png" width="315" alt="Incoming call showing a saved contact name and number above Decline and Answer"> |
 | Enter a number or choose **Contacts**, then press **Call**. | Choose **Answer** to pick up or **Decline** to reject the call. |
 
 | Outgoing call | Connected call |
@@ -57,7 +57,9 @@ Closing the window keeps alerts running. Use **Quit** or **Ctrl+Q** to stop them
 
 ## Privacy
 
-**Contact sharing** is optional. SIM access and message access are unnecessary. Opening Contacts requests names and numbers over Bluetooth. The app removes the temporary transfer file after reading it and keeps the list in memory until the phone disconnects or the app quits. Incoming notifications omit caller details.
+**Contact sharing** is optional. SIM access and message access are unnecessary. When the phone connects, the app requests names and numbers over Bluetooth for caller identification. It removes the temporary transfer file after reading it and keeps the list in memory until the phone disconnects or the app quits.
+
+The call window shows the saved name above the number when there is a unique match. The number may appear first while contacts load. Use **Contacts → Refresh** after editing contacts on your phone. Incoming notifications omit caller details.
 
 ## Test
 

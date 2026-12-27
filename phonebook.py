@@ -11,6 +11,34 @@ def dial_number(text):
     return number if len(number) <= 80 and re.fullmatch(r"\+?[0-9]+", number) else None
 
 
+def contact_name(contacts, caller):
+    number = dial_number(caller)
+    if not contacts or not number:
+        return None
+
+    def parts(value):
+        digits = value.removeprefix("+").removeprefix("00")
+        # shortcut: compare national forms only for ten-digit numbers, use regional parsing for other plans.
+        if len(digits) == 11 and digits.startswith("0"):
+            digits = digits[1:]
+        return digits[:-10], digits[-10:]
+
+    prefix, local = parts(number)
+    exact, national = set(), set()
+    for name, saved in contacts:
+        if name == "Unnamed contact":
+            continue
+        code, subscriber = parts(saved)
+        if subscriber != local:
+            continue
+        if prefix == code:
+            exact.add(name)
+        elif len(local) == 10 and not (prefix and code) and len(prefix or code) <= 3:
+            national.add(name)
+    matches = exact or national
+    return next(iter(matches)) if len(matches) == 1 else None
+
+
 def parse_contacts(text):
     contacts = set()
     for card in re.split(r"(?im)^BEGIN:VCARD\r?$", text)[1:]:

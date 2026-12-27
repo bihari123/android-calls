@@ -14,7 +14,7 @@ if __name__ == "__main__":
     os.environ["GTK_A11Y"] = "none"
 
 import calls
-from phonebook import parse_contacts
+from phonebook import contact_name, parse_contacts
 from calls import ROOT, CALL, TRANSPORT, GATEWAY, SERVICE
 
 OM = "org.freedesktop.DBus.ObjectManager"
@@ -88,25 +88,48 @@ def check():
         assert app.register(None) and not app.get_is_remote()
         app.activate()
         assert app.title.get_label() == "Connect your phone"
-        emit(ROOT, "InterfacesAdded", "(oa{sa{sv}})", PHONE,
-             {GATEWAY: {"Address": V("s", "Test")}, TRANSPORT: {"State": V("s", "idle")}})
-        wait(lambda: app.title.get_label() == "Ready for calls")
-        def ring(state):
+        def ring(state, number="555 0100"):
             emit(PHONE, "InterfacesAdded", "(oa{sa{sv}})", LINE,
-                 {CALL: {"State": V("s", state), "LineIdentification": V("s", "555 0100")}})
+                 {CALL: {"State": V("s", state), "LineIdentification": V("s", number)}})
             wait(lambda: app.current[1] == state)
-            assert app.title.get_label() == "555 0100" and app.answer.get_visible()
+            assert app.answer.get_visible()
         def end():
             emit(PHONE, "InterfacesRemoved", "(oas)", LINE, [CALL])
             wait(lambda: app.current[0] is None)
             assert not app.controls.get_visible()
-        assert app.dialer.get_visible() and not app.dial.get_sensitive()
         cards = parse_contacts("BEGIN:VCARD\r\nFN:Example\\, A\r\n B\r\nTEL;TYPE=HOME:555 0100\r\n"
                                "TEL:5550100\r\nTEL;TYPE=CELL:+1-202-555-0101\r\nEND:VCARD")
         assert cards == [("Example, AB", "+12025550101"), ("Example, AB", "5550100")]
-        with patch.object(calls, "load_contacts", return_value=cards):
+        assert contact_name(cards, "(202) 555-0101") == "Example, AB"
+        assert contact_name(cards, "5550101") is None
+        assert contact_name(cards, "") is None
+        assert contact_name(cards + [("Other", "5550100")], "555 0100") is None
+        assert contact_name([("Unnamed contact", "5550100")], "5550100") is None
+        local = [("Demo", "9876543210")]
+        assert contact_name(local, "+91 98765 43210") == "Demo"
+        assert contact_name([("Demo", "+919876543210")], "09876543210") == "Demo"
+        assert contact_name(cards, "+91 2025550101") is None
+        assert contact_name(cards + [("Other", "+912025550101")], "2025550101") is None
+        release = threading.Event()
+        def delayed_contacts(address):
+            release.wait(2)
+            return cards
+        with patch.object(calls, "load_contacts", side_effect=delayed_contacts) as loader:
+            emit(ROOT, "InterfacesAdded", "(oa{sa{sv}})", PHONE,
+                 {GATEWAY: {"Address": V("s", "Test")}, TRANSPORT: {"State": V("s", "idle")}})
+            wait(lambda: app.title.get_label() == "Ready for calls")
+            assert app.dialer.get_visible() and not app.dial.get_sensitive() and app.loading
+            ring("incoming", "202 555 0101")
+            assert app.title.get_label() == "202 555 0101" and app.loading
+            release.set()
+            wait(lambda: app.title.get_label() == "Example, AB")
+            assert "202 555 0101" in app.detail.get_label()
+            notify.assert_called_once()
+            end()
+            notify.reset_mock()
             app.contacts_button.emit("clicked")
             wait(lambda: app.matches.get_n_items() == 2)
+            loader.assert_called_once_with("Test")
         app.search.set_text("example")
         app.filter_contacts()
         assert app.matches.get_n_items() == 2
@@ -146,6 +169,7 @@ def check():
         app.window.close()
         app.number.set_text("5550100")
         ring("incoming")
+        assert app.title.get_label() == "Example, AB" and "555 0100" in app.detail.get_label()
         assert not app.dialer.get_visible()
         app.dial.emit("clicked")
         assert not app.pending
@@ -156,6 +180,7 @@ def check():
         assert app.window.get_visible()
         emit(LINE, "PropertiesChanged", "(sa{sv}as)", CALL, {"State": V("s", "active")}, [])
         wait(lambda: app.audio.get_visible())
+        assert app.title.get_label() == "Example, AB"
         assert not app.answer.get_visible()
         clear.assert_called_with("incoming")
         app.audio.emit("clicked")
@@ -165,13 +190,15 @@ def check():
         app.hangup.emit("clicked")
         wait(lambda: actions[-1] == (LINE, "Hangup"))
         end()
-        ring("incoming")
+        ring("incoming", "555 0199")
+        assert app.title.get_label() == "555 0199"
         app.activate_action("answer", token)
         assert not app.pending
         app.activate_action("decline", V("s", app.token))
         wait(lambda: len(actions) == 4 and actions[-1] == (LINE, "Hangup"))
         end()
         ring("waiting")
+        assert app.title.get_label() == "Example, AB"
         app.answer.emit("clicked")
         wait(lambda: actions[-1] == (PHONE, "HoldAndAnswer"))
         emit(ROOT, "InterfacesRemoved", "(oas)", PHONE, [GATEWAY, TRANSPORT])
@@ -180,7 +207,7 @@ def check():
         assert not app.number.get_text()
         assert app.contacts is None and app.matches.get_n_items() == 0
         app.window.destroy()
-        print("Passed contacts, dialing, validation, duplicate clicks, errors, notifications, answer, audio, end, stale actions, decline, call waiting and disconnect")
+        print("Passed caller names, contacts, dialing, validation, duplicate clicks, errors, notifications, answer, audio, end, stale actions, decline, call waiting and disconnect")
 
 
 if __name__ == "__main__":

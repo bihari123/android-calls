@@ -3,7 +3,9 @@ import re
 import tempfile
 from pathlib import Path
 
-from gi.repository import Gio, GLib
+from gi.repository import GLib
+
+import obex
 
 
 def dial_number(text):
@@ -61,47 +63,15 @@ def parse_contacts(text):
 
 
 def load_contacts(address):
-    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-    def call(path, interface, method, signature, *values):
-        return bus.call_sync("org.bluez.obex", path, interface, method,
-                             GLib.Variant(signature, values), None,
-                             Gio.DBusCallFlags.NONE, 35000, None).unpack()
-
-    client = ("/org/bluez/obex", "org.bluez.obex.Client1")
     with tempfile.TemporaryDirectory(dir=GLib.get_user_runtime_dir()) as directory:
-        session, = call(*client, "CreateSession", "(sa{sv})", address, {"Target": GLib.Variant("s", "pbap")})
-        context = GLib.MainContext.new()
-        context.push_thread_default()
-        loop = GLib.MainLoop.new(context, False)
-        status = None
-
-        def changed(bus, sender, path, interface, signal, params):
-            nonlocal status
-            if path == transfer:
-                status = params.unpack()[1].get("Status")
-                if status in ("complete", "error"):
-                    loop.quit()
-
-        # BlueZ removes the transfer as soon as it completes, so subscribe before PullAll.
-        watch = bus.signal_subscribe("org.bluez.obex", "org.freedesktop.DBus.Properties",
-                                     "PropertiesChanged", None, "org.bluez.obex.Transfer1",
-                                     Gio.DBusSignalFlags.NONE, changed)
-        timeout = GLib.timeout_source_new_seconds(60)
-        timeout.set_callback(lambda *_: loop.quit())
-        timeout.attach(context)
+        session = obex.connect(address, "pbap")
         try:
             book = (session, "org.bluez.obex.PhonebookAccess1")
-            call(*book, "Select", "(ss)", "int", "pb")
+            obex.call(*book, "Select", "(ss)", "int", "pb")
             target = Path(directory) / "phonebook.vcf"
-            transfer, _ = call(*book, "PullAll", "(sa{sv})", str(target), {
+            obex.transfer_file(*book, "PullAll", "(sa{sv})", str(target), {
                 "Format": GLib.Variant("s", "vcard30"),
                 "Fields": GLib.Variant("as", ["FN", "TEL"])})
-            loop.run()
-            if status != "complete":
-                raise OSError("Phonebook transfer failed or timed out")
             return parse_contacts(target.read_text(errors="replace"))
         finally:
-            timeout.destroy()
-            bus.signal_unsubscribe(watch)
-            context.pop_thread_default()
-            call(*client, "RemoveSession", "(o)", session)
+            obex.disconnect(session)

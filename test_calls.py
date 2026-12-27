@@ -1,5 +1,6 @@
 """Run with /usr/bin/python3 test_calls.py in a graphical session."""
 import os
+from pathlib import Path
 import threading
 import time
 from unittest.mock import patch
@@ -15,6 +16,7 @@ if __name__ == "__main__":
 
 import calls
 from phonebook import contact_name, parse_contacts
+from sms import Mailbox, Message, encode_sms, decode_sms
 from calls import ROOT, CALL, TRANSPORT, GATEWAY, SERVICE
 
 OM = "org.freedesktop.DBus.ObjectManager"
@@ -77,13 +79,47 @@ def emit(path, signal, signature, *args):
     bus.emit_signal(None, path, interface, signal, V(signature, args))
 
 
+def check_sms():
+    text = "Hello 👋\nEND:MSG\n/END:MSG\nनमस्ते"
+    data = encode_sms("+1 (202) 555-0100", text, "SMS_GSM")
+    assert b"TEL:+12025550100\r\n" in data and decode_sms(data) == text
+    size = int(data.split(b"LENGTH:")[1].splitlines()[0])
+    assert len(data[data.index(b"BEGIN:MSG"):data.index(b"END:BBODY")]) == size
+    for number in ("", "100\r\nTEL:101", "BANK", "*123#"):
+        try:
+            encode_sms(number, text, "SMS_GSM")
+        except ValueError:
+            continue
+        raise AssertionError("Invalid recipient accepted")
+
+    box = Mailbox("Test")
+    box.session, box.kind = "/test", "SMS_GSM"
+    with patch("sms.obex.transfer_file") as transfer:
+        def check_transfer(*args):
+            source = Path(args[4])
+            assert args[2] == "PushMessage" and args[5] == "outbox"
+            assert source.read_bytes() == data
+        transfer.side_effect = check_transfer
+        assert box.send("+12025550100", text)
+        assert not Path(transfer.call_args.args[4]).exists()
+    listing = {"/a": {"Type": "sms-gsm", "SenderAddress": "555 0100", "Subject": "hello"},
+               "/b": {"Type": "mms", "SenderAddress": "555 0123"}}
+    with patch("sms.obex.call", side_effect=[(listing,), ({},)]):
+        assert box.sync() == [Message("/a", "5550100", "", "hello", True)]
+    with patch("sms.obex.transfer_file", side_effect=lambda *args: Path(args[4]).write_bytes(data)):
+        assert box.read(Message("/a", "5550100", "", "", True)) == text
+
+
 def check():
     assert GLib.getenv("DBUS_SESSION_BUS_ADDRESS") == private.get_bus_address()
+    check_sms()
     threading.Thread(target=serve, daemon=True).start()
     assert ready.wait(3)
     app = calls.Calls()
     with patch.object(calls, "phone_name", return_value="Test Android"), \
          patch.object(calls, "audio_name", return_value="Test audio"), \
+         patch.object(Mailbox, "sync", side_effect=OSError("Access denied")) as sync, \
+         patch.object(Mailbox, "send", return_value=True) as send, \
          patch.object(app, "send_notification") as notify, patch.object(app, "withdraw_notification") as clear:
         assert app.register(None) and not app.get_is_remote()
         app.activate()
@@ -119,7 +155,12 @@ def check():
                  {GATEWAY: {"Address": V("s", "Test")}, TRANSPORT: {"State": V("s", "idle")}})
             wait(lambda: app.title.get_label() == "Ready for calls")
             assert app.dialer.get_visible() and not app.dial.get_sensitive() and app.loading
+            wait(lambda: not app.sms.busy)
+            sync.assert_called_once()
+            assert app.access_rows[2][1].get_label() == "Request"
+            app.pages.set_visible_child_name("messages")
             ring("incoming", "202 555 0101")
+            assert app.pages.get_visible_child_name() == "calls"
             assert app.title.get_label() == "202 555 0101" and app.loading
             release.set()
             wait(lambda: app.title.get_label() == "Example, AB")
@@ -137,6 +178,40 @@ def check():
         wait(lambda: app.matches.get_n_items() == 1)
         app.results.emit("activate", 0)
         assert app.number.get_text() == "+12025550101" and not actions
+        sms = app.sms
+        sync.side_effect = None
+        old = Message("/one", "5550100", "20260101T120000", "hello", True)
+        sync.return_value = [old]
+        app.access_rows[2][1].emit("clicked")
+        wait(lambda: sms.items == [old])
+        assert app.access_rows[2][0].get_subtitle() == "Connected" and not notify.called
+        new = Message("/two", "5550100", "20260101T120100", "second", True)
+        sync.return_value = [new, old]
+        sms.poll()
+        wait(lambda: sms.notice)
+        notify.assert_called_once()
+        notify.reset_mock()
+        assert not sms.previews
+        app.activate_action("reply", V("s", sms.notice[0]))
+        assert sms.peer == "5550100" and sms.list.get_row_at_index(1)
+        assert app.pages.get_visible_child_name() == "messages"
+        sms.text.set_text("sample reply")
+        sms.send.emit("clicked")
+        prompt = app.window.get_visible_dialog()
+        assert prompt and not send.called
+        prompt.emit("response", "send")
+        prompt.force_close()
+        wait(lambda: not sms.busy)
+        send.assert_called_once_with("5550100", "sample reply")
+        assert not sms.text.get_text() and not notify.called
+        sms.open(None)
+        sms.search.set_text("missing")
+        sms.render()
+        assert sms.status.get_label() == "No matches"
+        sms.search.set_text("Example")
+        sms.render()
+        assert sms.list.get_row_at_index(0) and not sms.list.get_row_at_index(1)
+        app.pages.set_visible_child_name("calls")
         app.number.set_text("")
         for key in [(0, 3), (0, 0), (1, 3), (2, 3)]:
             app.pad.get_child_at(*key).emit("clicked")
@@ -206,8 +281,9 @@ def check():
         assert not app.controls.get_visible() and not app.dialer.get_visible()
         assert not app.number.get_text()
         assert app.contacts is None and app.matches.get_n_items() == 0
+        assert sms.items is None and sms.notice is None and not sms.drafts
         app.window.destroy()
-        print("Passed caller names, contacts, dialing, validation, duplicate clicks, errors, notifications, answer, audio, end, stale actions, decline, call waiting and disconnect")
+        print("Passed access requests, SMS import, search, replies, encoding, caller names, contacts, dialing, notifications, audio, call waiting and disconnect")
 
 
 if __name__ == "__main__":

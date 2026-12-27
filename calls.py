@@ -11,6 +11,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
+from messages import Messages
 from phonebook import contact_name, dial_number, load_contacts
 
 APP = "io.github.kyoroto.AndroidCalls"
@@ -105,6 +106,7 @@ class Calls(Adw.Application):
 
     def do_shutdown(self):
         self.withdraw_notification("incoming")
+        self.withdraw_notification("sms")
         Adw.Application.do_shutdown(self)
 
     def toggle_login(self, action, value):
@@ -121,7 +123,7 @@ class Calls(Adw.Application):
 
     def build_window(self):
         self.window = Adw.ApplicationWindow(application=self, title="Android Calls",
-                                           default_width=408, hide_on_close=True, icon_name="phone")
+                                           default_width=460, hide_on_close=True, icon_name="phone")
         self.overlay = Adw.ToastOverlay()
         self.window.set_content(self.overlay)
         view = Adw.ToolbarView()
@@ -131,7 +133,12 @@ class Calls(Adw.Application):
         self.contacts_button.connect("clicked", self.show_contacts)
         bar.pack_start(self.contacts_button)
         self.build_contacts()
+        self.pages = Gtk.Stack()
+        bar.set_title_widget(Gtk.StackSwitcher(stack=self.pages))
+        self.sms = Messages(self)
+        self.build_access()
         menu = Gio.Menu()
+        menu.append("Phone Access…", "app.access")
         menu.append("Start at Login", "app.login")
         menu.append("Quit", "app.quit")
         bar.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
@@ -140,7 +147,9 @@ class Calls(Adw.Application):
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16,
                        margin_start=24, margin_end=24, margin_top=14, margin_bottom=22,
                        valign=Gtk.Align.CENTER)
-        view.set_content(Adw.Clamp(child=body, maximum_size=480))
+        self.pages.add_titled(body, "calls", "Calls")
+        self.pages.add_titled(self.sms, "messages", "Messages")
+        view.set_content(Adw.Clamp(child=self.pages, maximum_size=560))
         self.hero = Gtk.Image(pixel_size=40, halign=Gtk.Align.CENTER)
         style = Gtk.CssProvider()
         style.load_from_string("""
@@ -213,6 +222,55 @@ class Calls(Adw.Application):
                               css_classes=["dim-label", "caption"], wrap=True))
         self.window.connect("notify::is-active", self.update_audio)
 
+    def build_access(self):
+        view = Adw.ToolbarView()
+        view.add_top_bar(Adw.HeaderBar())
+        self.access = Adw.Dialog(title="Phone Access", child=view, content_width=420)
+        action = Gio.SimpleAction.new("access", None)
+        action.connect("activate", lambda *_: self.access.present(self.window))
+        self.add_action(action)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_start=16,
+                      margin_end=16, margin_top=10, margin_bottom=20)
+        view.set_content(box)
+        box.append(Gtk.Label(wrap=True, max_width_chars=42, xalign=0,
+            label="Enable Phone calls for this computer on Android. On connection, the app requests Contact sharing and Message access. Approve the prompts on your phone."))
+        group = Adw.PreferencesGroup()
+        box.append(group)
+        self.access_rows = []
+        for title, button, callback in [
+                ("Phone calls", "Bluetooth", lambda *_: self.settings(None, "bluetooth")),
+                ("Contact sharing", "Request", self.fetch_contacts),
+                ("Message access", "Request", self.sms.sync)]:
+            row = Adw.ActionRow(title=title, use_markup=False)
+            control = Gtk.Button(label=button, valign=Gtk.Align.CENTER)
+            control.connect("clicked", callback)
+            row.add_suffix(control)
+            group.add(row)
+            self.access_rows.append((row, control))
+        self.previews = Adw.SwitchRow(title="SMS notification previews",
+                                      subtitle="Show sender and text on this desktop")
+        self.previews.connect("notify::active", self.toggle_previews)
+        group.add(self.previews)
+        box.append(Gtk.Label(label="If no prompt appears, enable access in the phone’s Bluetooth settings and press Request. SIM access can stay off.",
+                             wrap=True, max_width_chars=42, css_classes=["dim-label", "caption"]))
+        self.access_status()
+
+    def toggle_previews(self, switch, *_):
+        self.sms.previews = switch.get_active()
+        if not self.sms.previews:
+            self.withdraw_notification("sms")
+
+    def access_status(self):
+        self.access_rows[0][0].set_subtitle(self.phones[self.phone.get_object_path()][2]
+                                             if self.phone else "Connect a phone")
+        for (row, button), busy, ready in zip(self.access_rows[1:],
+                (self.loading, self.sms.busy), (self.contacts is not None, self.sms.items is not None)):
+            row.set_subtitle("Connect a phone" if not self.phone else "Connected" if ready else
+                             "Requesting…" if busy else "Check access on Android")
+            button.set_label("Refresh" if ready else "Request")
+            button.set_sensitive(bool(self.phone) and not busy)
+        self.previews.set_sensitive(bool(self.phone))
+
     def build_contacts(self):
         view = Adw.ToolbarView()
         self.picker = Adw.Dialog(title="Contacts", content_width=385, content_height=500, child=view)
@@ -241,6 +299,7 @@ class Calls(Adw.Application):
         box.append(Gtk.ScrolledWindow(child=self.results, vexpand=True))
 
     def show_contacts(self, *_):
+        self.for_sms = self.pages.get_visible_child_name() == "messages"
         self.search.set_text("")
         self.picker.present(self.window)
         self.search.grab_focus()
@@ -255,6 +314,7 @@ class Calls(Adw.Application):
         phone = self.phone
         address = prop(phone.get_interface(GATEWAY), "Address")
         self.loading = True
+        self.access_status()
         self.reload.set_sensitive(False)
         self.message.set_label("Reading contacts from your phone…")
         self.message.set_visible(True)
@@ -275,6 +335,8 @@ class Calls(Adw.Application):
         self.reload.set_sensitive(True)
         self.contacts = contacts
         self.filter_contacts()
+        self.sms.render()
+        self.access_status()
         self.refresh()
 
     def filter_contacts(self, *_):
@@ -293,8 +355,15 @@ class Calls(Adw.Application):
 
     def pick_contact(self, _, index):
         if self.dialer.get_visible() and not self.pending:
-            self.number.set_text(self.matches.get_string(index).rsplit("\n", 1)[1])
-            self.number.set_position(-1)
+            number = self.matches.get_string(index).rsplit("\n", 1)[1]
+            if self.for_sms:
+                if self.sms.items is not None and self.sms.header.get_sensitive():
+                    self.sms.open(number)
+                else:
+                    self.toast("Check Message access in Phone Access.")
+            else:
+                self.number.set_text(number)
+                self.number.set_position(-1)
         self.picker.close()
 
     def press_key(self, _, key):
@@ -362,15 +431,21 @@ class Calls(Adw.Application):
         audio = prop(phone.get_interface(TRANSPORT), "State") if phone else ""
         ringing = state in ("incoming", "waiting")
         if self.current != (call, state) or self.phone != phone:
-            if self.picker.get_parent() and (call or self.phone != phone):
-                self.picker.force_close()
+            if call or self.phone != phone:
+                dialog = self.window.get_visible_dialog()
+                if dialog:
+                    dialog.force_close()
+                self.pages.set_visible_child_name("calls")
             if self.phone != phone:
                 self.phone = phone
                 self.contacts = None
                 self.loading = False
                 self.search.set_text("")
                 self.matches.splice(0, self.matches.get_n_items(), [])
+                self.previews.set_active(False)
+                self.sms.connect_phone(prop(phone.get_interface(GATEWAY), "Address") if phone else None)
                 self.fetch_contacts()
+                self.access_status()
                 self.number.set_text("")
             elif state == "dialing":
                 self.number.set_text("")

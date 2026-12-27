@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Android Calls
+Comment=Make and answer phone calls over Bluetooth
+Exec=android-calls
+Icon=phone
+Terminal=false
+Categories=Network;Telephony;
+Keywords=Android;Phone;Bluetooth;Answer;Dial;Dialer;
+StartupNotify=true
+X-GNOME-UsesNotifications=true
